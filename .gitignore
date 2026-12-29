@@ -1,0 +1,14 @@
+/classes/
+/portable-output/
+/release-check/
+/release-output/
+/smoke-test/
+*.class
+*.jar
+*.exe
+*.zip
+*.sha256
+*.log
+state*.properties
+.mabi-farm-manager/
+*.lock
