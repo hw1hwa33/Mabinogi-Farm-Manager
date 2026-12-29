@@ -19,15 +19,15 @@ final class UpdateTests {
     static void clean(Path p)throws IOException{try(var stream=Files.walk(p)){for(Path n:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(n);}}
     static int run()throws Exception{
         int oldCount=FarmTests.count;
-        String tag="v0.4.3",digest="sha256:"+"a".repeat(64);
+        String tag="v0.4.4",digest="sha256:"+"a".repeat(64);
         var release=ReleaseUpdater.parse(json(tag,false,false,url(tag),100,digest));
-        check(release!=null&&release.version().equals("0.4.3")&&release.size()==100,"stable higher release");
-        check(ReleaseUpdater.parse(json("v0.4.2",false,false,url("v0.4.2"),100,digest))==null,"equal version skipped");
+        check(release!=null&&release.version().equals("0.4.4")&&release.size()==100,"stable higher release");
+        check(ReleaseUpdater.parse(json("v0.4.3",false,false,url("v0.4.3"),100,digest))==null,"equal version skipped");
         check(ReleaseUpdater.parse(json("v0.1.9",false,false,url("v0.1.9"),100,digest))==null,"older version skipped");
         check(ReleaseUpdater.parse(json(tag,true,false,url(tag),100,digest))==null,"draft skipped");
         check(ReleaseUpdater.parse(json(tag,false,true,url(tag),100,digest))==null,"prerelease skipped");
-        check(ReleaseUpdater.parse(json("v0.4.2-beta",false,false,url("v0.4.2-beta"),100,digest))==null,"nonnumeric skipped");
-        check(ReleaseUpdater.compare("0.10.0","0.4.30")>0,"numeric versions");
+        check(ReleaseUpdater.parse(json("v0.4.3-beta",false,false,url("v0.4.3-beta"),100,digest))==null,"nonnumeric skipped");
+        check(ReleaseUpdater.compare("0.10.0","0.4.40")>0,"numeric versions");
         reject(()->ReleaseUpdater.parse(json(tag,false,false,"https://evil.example/download.zip",100,digest)),"wrong repo URL");
         reject(()->ReleaseUpdater.parse(json(tag,false,false,url(tag),ReleaseUpdater.LIMIT+1,digest)),"oversized asset");
         reject(()->ReleaseUpdater.parse(json(tag,false,false,url(tag),100,"sha256:123")),"missing or invalid digest");
@@ -45,9 +45,9 @@ final class UpdateTests {
             var entries=new LinkedHashMap<String,String>();
             for(String name:List.of("MabiFarmManager.exe","app/MabiFarmManager.jar","app/MabiFarmManager.cfg","runtime/bin/java.exe","runtime/bin/javaw.exe","runtime/lib/modules","README.txt"))entries.put(name,"new");
             Path archive=zip(work.resolve("good.zip"),entries);
-            var r=new ReleaseUpdater.Release("0.4.3",URI.create(url(tag)),Files.size(archive),sha(archive));
+            var r=new ReleaseUpdater.Release("0.4.4",URI.create(url(tag)),Files.size(archive),sha(archive));
             check(ReleaseUpdater.verify(archive,r),"expected digest");
-            check(!ReleaseUpdater.verify(archive,new ReleaseUpdater.Release("0.4.3",r.url(),r.size(),"0".repeat(64))),"wrong digest");
+            check(!ReleaseUpdater.verify(archive,new ReleaseUpdater.Release("0.4.4",r.url(),r.size(),"0".repeat(64))),"wrong digest");
             Path stage=Files.createDirectory(work.resolve("stage"));ReleaseUpdater.extract(archive,stage);
             check(Files.readString(stage.resolve("app/MabiFarmManager.jar")).equals("new"),"expected archive extraction");
             check(ReleaseUpdater.supportsPortable(stage,stage.resolve("app/MabiFarmManager.jar"),stage.resolve("runtime")),"portable identity");
