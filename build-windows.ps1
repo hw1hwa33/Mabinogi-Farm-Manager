@@ -1,7 +1,7 @@
 param([string]$Destination = (Join-Path $PSScriptRoot 'portable-output'))
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$version='0.4.2'
+$version='0.4.3'
 if(Test-Path -LiteralPath $Destination){throw 'Choose a new destination directory.'}
 New-Item -ItemType Directory -Path $Destination | Out-Null
 $build=Join-Path $Destination 'classes'

@@ -10,9 +10,9 @@ final class FarmDashboard {
     final JPanel home,prep,orders,feed,products,crops,seeds;
     final JLabel daily=FarmManager.title("",15),feedCount=FarmManager.title("",14),productCount=FarmManager.title("",14);
     final JProgressBar feedProgress=new JProgressBar();
-    final HashMap<Integer,JButton> finishButtons=new HashMap<>();final HashMap<Integer,JPanel> productCards=new HashMap<>();final HashMap<Integer,JLabel> shortageLabels=new HashMap<>();
+    final HashMap<Integer,JButton> finishButtons=new HashMap<>(),removeButtons=new HashMap<>();final HashMap<Integer,JPanel> productCards=new HashMap<>();final HashMap<Integer,JLabel> shortageLabels=new HashMap<>();
     final HashMap<Integer,JCheckBox> feedChecks=new HashMap<>(),cropChecks=new HashMap<>(),productChecks=new HashMap<>();
-    final JButton add=FarmManager.primary("＋ 의뢰 추가");
+    final JButton add=FarmManager.primary("+ 의뢰 추가");
     final JButton seedToggle=FarmManager.button("펼치기");
     boolean seedOpen;
     long[] finalNeed=new long[FarmPlan.N];
@@ -62,27 +62,66 @@ final class FarmDashboard {
         final boolean checked;CheckIcon(boolean b){checked=b;}public int getIconWidth(){return 23;}public int getIconHeight(){return 23;}
         public void paintIcon(Component c,Graphics g,int x,int y){Graphics2D gg=(Graphics2D)g.create();gg.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);gg.setColor(checked?FarmManager.GREEN:FarmManager.LINE);gg.fillOval(x+1,y+1,21,21);if(!checked){gg.setColor(FarmManager.WHITE);gg.fillOval(x+3,y+3,17,17);}else{gg.setColor(FarmManager.WHITE);gg.setStroke(new BasicStroke(2.4f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));gg.drawLine(x+6,y+11,x+10,y+15);gg.drawLine(x+10,y+15,x+17,y+7);}gg.dispose();}
     }
+    // The picker is also usable in headless UI tests: both lists update immediately.
+    final class OrderPicker extends JPanel {
+        final JTextField search=new JTextField();
+        final JCheckBox favorites=new JCheckBox("즐겨찾기만");
+        final JLabel selectedCount=FarmManager.title("",14);
+        final JPanel list=vertical();
+        final JScrollPane scroll=FarmManager.scroll(list);
+        final HashMap<Integer,JButton> buttons=new HashMap<>();
+        final ArrayList<Integer> visibleIds=new ArrayList<>();
+        OrderPicker(){
+            super(new BorderLayout(0,10));setBackground(FarmManager.WHITE);FarmManager.pad(this,14);
+            JPanel top=FarmManager.panel(new BorderLayout(8,6));
+            JPanel searchRow=FarmManager.panel(new BorderLayout(8,0));searchRow.add(FarmManager.label("의뢰 검색"),BorderLayout.WEST);
+            search.setFont(FarmManager.BASE);search.setToolTipText("의뢰 또는 품목 검색");searchRow.add(search);
+            favorites.setBackground(FarmManager.WHITE);searchRow.add(favorites,BorderLayout.EAST);
+            top.add(searchRow,BorderLayout.NORTH);selectedCount.setForeground(FarmManager.GREEN);top.add(selectedCount,BorderLayout.SOUTH);add(top,BorderLayout.NORTH);
+            scroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);add(scroll);
+            search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){public void insertUpdate(javax.swing.event.DocumentEvent e){rebuild(false);}public void removeUpdate(javax.swing.event.DocumentEvent e){rebuild(false);}public void changedUpdate(javax.swing.event.DocumentEvent e){rebuild(false);}});
+            favorites.addActionListener(e->rebuild(false));rebuild(false);
+        }
+        void rebuild(boolean keepScroll){
+            int oldY=keepScroll?scroll.getVerticalScrollBar().getValue():0;
+            list.removeAll();buttons.clear();visibleIds.clear();
+            String q=search.getText().trim().toLowerCase(Locale.ROOT);
+            int registered=0;for(boolean picked:s.picked)if(picked)registered++;
+            selectedCount.setText("등록된 의뢰 "+registered+"개 / "+FarmPlan.M+"개");
+            for(boolean picked:new boolean[]{true,false}){
+                ArrayList<Integer> group=new ArrayList<>();
+                for(int i=0;i<FarmPlan.M;i++){
+                    if(s.picked[i]!=picked||favorites.isSelected()&&!s.favorite[i])continue;
+                    if(!FarmData.ORDERS.get(i).name().toLowerCase(Locale.ROOT).contains(q)&&!requirements(i).toLowerCase(Locale.ROOT).contains(q))continue;
+                    group.add(i);
+                }
+                JLabel heading=FarmManager.title((picked?"등록된 의뢰":"추가 가능한 의뢰")+" ("+group.size()+")",15);
+                heading.setForeground(picked?FarmManager.GREEN:FarmManager.MUTED);append(list,heading);
+                if(group.isEmpty()){append(list,FarmManager.muted(q.isEmpty()&&!favorites.isSelected()&&picked?"등록된 의뢰 없음":"해당 의뢰 없음"));continue;}
+                for(int id:group){
+                    visibleIds.add(id);
+                    JPanel row=line();if(picked)row.setBackground(FarmManager.PALE);
+                    JPanel words=vertical();words.setOpaque(false);words.add(FarmManager.title(FarmData.ORDERS.get(id).name(),15));words.add(FarmManager.muted(requirements(id)));
+                    if(picked||s.finished[id]>0)words.add(FarmManager.muted(s.finished[id]+"/"+s.repeat[id]+"회 완료"+(picked?"":" · 이전 기록 유지")));
+                    row.add(words);
+                    JPanel actions=FarmManager.panel(new FlowLayout(FlowLayout.RIGHT,5,0));actions.setOpaque(false);
+                    JButton star=FarmManager.button(s.favorite[id]?"★":"☆");star.setToolTipText("즐겨찾기");star.addActionListener(e->{app.toggleFavorite(id);rebuild(true);});actions.add(star);
+                    JButton action=picked?FarmManager.button("- 제거"):FarmManager.primary("+ 추가");
+                    if(picked)action.setForeground(FarmManager.RED);
+                    action.setToolTipText(picked?"목록에서 제거 (완료 기록과 확보량 유지)":"오늘의 납품 의뢰에 추가");
+                    action.addActionListener(e->{app.setOrderSelected(id,!picked);rebuild(true);});buttons.put(id,action);actions.add(action);
+                    row.add(actions,BorderLayout.EAST);append(list,row);
+                }
+            }
+            invalidateTree(list);list.revalidate();list.repaint();
+            SwingUtilities.invokeLater(()->scroll.getVerticalScrollBar().setValue(oldY));
+        }
+    }
     void showAddDialog(){
         if(GraphicsEnvironment.isHeadless())return;
-        JDialog dlg=new JDialog(SwingUtilities.getWindowAncestor(app.root),"납품 의뢰 추가",Dialog.ModalityType.APPLICATION_MODAL);
-        JPanel p=FarmManager.panel(new BorderLayout(0,10));FarmManager.pad(p,14);
-        JPanel top=FarmManager.panel(new BorderLayout(8,0));JTextField text=new JTextField();text.setFont(FarmManager.BASE);JCheckBox fav=new JCheckBox("즐겨찾기만");fav.setBackground(FarmManager.WHITE);top.add(text);top.add(fav,BorderLayout.EAST);p.add(top,BorderLayout.NORTH);text.setToolTipText("의뢰 또는 품목 검색");
-        JPanel list=vertical();p.add(FarmManager.scroll(list));
-        Runnable[] rebuild=new Runnable[1];
-        rebuild[0]=()->{
-            list.removeAll();String q=text.getText().trim().toLowerCase(Locale.ROOT);
-            for(int i=0;i<FarmPlan.M;i++){
-                final int id=i;String name=FarmData.ORDERS.get(i).name(),req=requirements(i);
-                if(fav.isSelected()&&!s.favorite[i]||!name.toLowerCase(Locale.ROOT).contains(q)&&!req.toLowerCase(Locale.ROOT).contains(q))continue;
-                JPanel row=line();JPanel words=vertical();words.add(FarmManager.title(name,15));words.add(FarmManager.muted(req));row.add(words);JPanel buttons=FarmManager.panel(new FlowLayout(FlowLayout.RIGHT,5,0));
-                JButton star=FarmManager.button(s.favorite[i]?"★":"☆");star.setToolTipText("즐겨찾기");star.addActionListener(e->{app.toggleFavorite(id);rebuild[0].run();});buttons.add(star);
-                JButton addButton=s.picked[i]?FarmManager.button("제외"):FarmManager.primary("추가");addButton.setEnabled(!s.picked[i]||s.finished[i]==0);addButton.addActionListener(e->{s.picked[id]=!s.picked[id];app.change();rebuild[0].run();});buttons.add(addButton);row.add(buttons,BorderLayout.EAST);append(list,row);
-            }
-            if(list.getComponentCount()==0)append(list,FarmManager.muted("검색 결과 없음"));
-            invalidateTree(list);list.revalidate();list.repaint();
-        };
-        text.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){public void insertUpdate(javax.swing.event.DocumentEvent e){rebuild[0].run();}public void removeUpdate(javax.swing.event.DocumentEvent e){rebuild[0].run();}public void changedUpdate(javax.swing.event.DocumentEvent e){rebuild[0].run();}});
-        fav.addActionListener(e->rebuild[0].run());JButton close=FarmManager.primary("완료");close.addActionListener(e->dlg.dispose());p.add(close,BorderLayout.SOUTH);rebuild[0].run();dlg.setContentPane(p);dlg.setSize(670,Math.min(690,GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height));dlg.setLocationRelativeTo(app.root);dlg.setVisible(true);
+        JDialog dlg=new JDialog(SwingUtilities.getWindowAncestor(app.root),"납품 의뢰 관리",Dialog.ModalityType.APPLICATION_MODAL);
+        OrderPicker picker=new OrderPicker();JButton close=FarmManager.primary("닫기");close.addActionListener(e->dlg.dispose());picker.add(close,BorderLayout.SOUTH);
+        dlg.setContentPane(picker);dlg.setSize(690,Math.min(720,GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height));dlg.setLocationRelativeTo(app.root);dlg.setVisible(true);
     }
     void activate(int i,int delta){s.advanceTime(FarmPlan.now());if(!s.picked[i])return;int n=Math.max(Math.max(1,s.finished[i]),Math.min(1000,s.repeat[i]+delta));s.setRepeat(i,n);app.change();}
     void complete(int i){s.advanceTime(FarmPlan.now());if(s.picked[i]&&s.finish(i))app.change();}
@@ -104,15 +143,15 @@ final class FarmDashboard {
     String origins(int id){return java.util.stream.IntStream.range(0,FarmPlan.M).filter(i->s.remaining(i)>0&&FarmData.ORDERS.get(i).requirements().containsKey(id)).mapToObj(i->FarmData.ORDERS.get(i).name()).collect(Collectors.joining(" · "));}
     static JLabel clipped(String text){JLabel l=FarmManager.muted(text);l.setToolTipText(text);return l;}
     void refresh(){
-        finalNeed=FarmPlan.finalNeeds(s);orders.removeAll();feed.removeAll();products.removeAll();crops.removeAll();seeds.removeAll();finishButtons.clear();productCards.clear();shortageLabels.clear();feedChecks.clear();cropChecks.clear();productChecks.clear();
+        finalNeed=FarmPlan.finalNeeds(s);orders.removeAll();feed.removeAll();products.removeAll();crops.removeAll();seeds.removeAll();finishButtons.clear();removeButtons.clear();productCards.clear();shortageLabels.clear();feedChecks.clear();cropChecks.clear();productChecks.clear();
         int n=0,done=0,selected=0;
         for(int i=0;i<FarmPlan.M;i++)if(s.picked[i]){
-            final int id=i;selected++;n+=s.repeat[i];done+=s.finished[i];JPanel r=line();JPanel info=vertical();info.add(link(FarmData.ORDERS.get(i).name(),()->app.openCatalog(id)));info.add(clipped(requirements(i)));r.add(info);
-            JPanel controls=FarmManager.panel(new FlowLayout(FlowLayout.RIGHT,4,0));JLabel progress=FarmManager.title(s.finished[i]+"/"+s.repeat[i]+"회",15);progress.setForeground(FarmManager.GREEN);controls.add(progress);JButton minus=FarmManager.button("-"),plus=FarmManager.button("+");minus.setEnabled(s.repeat[i]>Math.max(1,s.finished[i]));plus.setEnabled(s.repeat[i]<1000);minus.addActionListener(e->activate(id,-1));plus.addActionListener(e->activate(id,1));controls.add(minus);controls.add(plus);
-            JButton finish=FarmManager.primary(s.remaining(i)==0?"완료":"1회 완료");finish.setEnabled(s.remaining(i)>0);finish.addActionListener(e->complete(id));controls.add(finish);finishButtons.put(i,finish);r.add(controls,BorderLayout.EAST);if(s.remaining(i)==0)r.setBackground(FarmManager.PALE);append(orders,r);
+            final int id=i;selected++;n+=s.repeat[i];done+=s.finished[i];JPanel r=line();JPanel info=vertical();info.setOpaque(false);info.add(link(FarmData.ORDERS.get(i).name(),()->app.openCatalog(id)));info.add(clipped(requirements(i)));r.add(info);
+            JPanel controls=FarmManager.panel(new FlowLayout(FlowLayout.RIGHT,4,0));controls.setOpaque(false);JLabel progress=FarmManager.title(s.finished[i]+"/"+s.repeat[i]+"회",15);progress.setForeground(FarmManager.GREEN);controls.add(progress);JButton minus=FarmManager.button("-"),plus=FarmManager.button("+");minus.setEnabled(s.repeat[i]>Math.max(1,s.finished[i]));plus.setEnabled(s.repeat[i]<1000);minus.addActionListener(e->activate(id,-1));plus.addActionListener(e->activate(id,1));controls.add(minus);controls.add(plus);
+            minus.setToolTipText("목표 횟수 감소");plus.setToolTipText("목표 횟수 증가");JButton finish=FarmManager.primary(s.remaining(i)==0?"완료":"1회 완료");finish.setEnabled(s.remaining(i)>0);finish.addActionListener(e->complete(id));finishButtons.put(i,finish);JButton remove=FarmManager.button("- 제거");remove.setForeground(FarmManager.RED);remove.setToolTipText("목록에서 제거 (완료 기록과 확보량 유지)");remove.addActionListener(e->app.setOrderSelected(id,false));removeButtons.put(id,remove);JPanel actions=FarmManager.panel(new FlowLayout(FlowLayout.RIGHT,4,0));actions.setOpaque(false);actions.add(remove);actions.add(finish);JPanel stack=vertical();stack.setOpaque(false);stack.add(controls);stack.add(actions);r.add(stack,BorderLayout.EAST);if(s.remaining(i)==0)r.setBackground(FarmManager.PALE);append(orders,r);
         }
         daily.setText("목표 대비 완료  "+done+"/"+n+"회");
-        if(selected==0)append(orders,FarmManager.muted("등록된 의뢰 없음"));
+        if(selected==0){JButton first=FarmManager.button("+ 첫 의뢰 추가");first.addActionListener(e->showAddDialog());append(orders,first);}
         int kinds=0,ready=0,pc=0;long productQty=0;
         for(int i=0;i<FarmPlan.BASE;i++)if(finalNeed[i]>0){
             final int id=i;long qty=finalNeed[i];boolean secured=s.stock[i]>=qty;kinds++;if(secured)ready++;
